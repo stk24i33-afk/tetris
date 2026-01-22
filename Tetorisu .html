@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>Tetris</title>
+<style>
+  body {
+    background: #222;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    color: white;
+    font-family: sans-serif;
+  }
+  .container {
+    display: flex;
+    gap: 20px;
+  }
+  canvas {
+    background: #000;
+    border: 3px solid #fff;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <canvas id="tetris" width="300" height="600"></canvas>
+  <div>
+    <p>Score</p>
+    <h2 id="score">0</h2>
+    <p>Next</p>
+    <canvas id="next" width="120" height="120"></canvas>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById("tetris");
+const ctx = canvas.getContext("2d");
+const nextCanvas = document.getElementById("next");
+const nextCtx = nextCanvas.getContext("2d");
+
+const COLS = 10;
+const ROWS = 20;
+const BLOCK = 30;
+
+ctx.scale(BLOCK, BLOCK);
+nextCtx.scale(30, 30);
+
+const COLORS = [
+  null,
+  "cyan",
+  "blue",
+  "orange",
+  "yellow",
+  "green",
+  "purple",
+  "red"
+];
+
+const SHAPES = [
+  [],
+  [[1,1,1,1]],
+  [[2,0,0],[2,2,2]],
+  [[0,0,3],[3,3,3]],
+  [[4,4],[4,4]],
+  [[0,5,5],[5,5,0]],
+  [[0,6,0],[6,6,6]],
+  [[7,7,0],[0,7,7]]
+];
+
+function createMatrix(w, h) {
+  return Array.from({length: h}, () => Array(w).fill(0));
+}
+
+let arena = createMatrix(COLS, ROWS);
+
+let player = {
+  pos: {x: 0, y: 0},
+  matrix: null,
+  next: null,
+  score: 0
+};
+
+function drawMatrix(matrix, offset, context = ctx) {
+  matrix.forEach((row, y) => {
+    row.forEach((value, x) => {
+      if (value !== 0) {
+        context.fillStyle = COLORS[value];
+        context.fillRect(x + offset.x, y + offset.y, 1, 1);
+      }
+    });
+  });
+}
+
+function collide(arena, player) {
+  const m = player.matrix;
+  const o = player.pos;
+  for (let y = 0; y < m.length; y++) {
+    for (let x = 0; x < m[y].length; x++) {
+      if (m[y][x] !== 0 &&
+         (arena[y + o.y] &&
+          arena[y + o.y][x + o.x]) !== 0) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function merge(arena, player) {
+  player.matrix.forEach((row, y) => {
+    row.forEach((value, x) => {
+      if (value !== 0) {
+        arena[y + player.pos.y][x + player.pos.x] = value;
+      }
+    });
+  });
+}
+
+function rotate(matrix) {
+  return matrix[0].map((_, i) =>
+    matrix.map(row => row[i]).reverse()
+  );
+}
+
+function playerRotate() {
+  const pos = player.pos.x;
+  let offset = 1;
+  player.matrix = rotate(player.matrix);
+  while (collide(arena, player)) {
+    player.pos.x += offset;
+    offset = -(offset + (offset > 0 ? 1 : -1));
+    if (offset > player.matrix[0].length) {
+      player.matrix = rotate(rotate(rotate(player.matrix)));
+      player.pos.x = pos;
+      return;
+    }
+  }
+}
+
+function arenaSweep() {
+  let lines = 0;
+  outer: for (let y = arena.length - 1; y >= 0; y--) {
+    for (let x = 0; x < arena[y].length; x++) {
+      if (arena[y][x] === 0) continue outer;
+    }
+    arena.splice(y, 1);
+    arena.unshift(Array(COLS).fill(0));
+    y++;
+    lines++;
+  }
+  if (lines > 0) {
+    player.score += lines * 100 * lines;
+    document.getElementById("score").textContent = player.score;
+  }
+}
+
+function playerDrop() {
+  player.pos.y++;
+  if (collide(arena, player)) {
+    player.pos.y--;
+    merge(arena, player);
+    arenaSweep();
+    playerReset();
+  }
+}
+
+function hardDrop() {
+  while (!collide(arena, player)) {
+    player.pos.y++;
+  }
+  player.pos.y--;
+  merge(arena, player);
+  arenaSweep();
+  playerReset();
+}
+
+function playerMove(dir) {
+  player.pos.x += dir;
+  if (collide(arena, player)) {
+    player.pos.x -= dir;
+  }
+}
+
+function drawNext() {
+  nextCtx.fillStyle = "#000";
+  nextCtx.fillRect(0, 0, nextCanvas.width, nextCanvas.height);
+  drawMatrix(player.next, {x:1, y:1}, nextCtx);
+}
+
+function playerReset() {
+  if (!player.next) {
+    player.next = SHAPES[Math.floor(Math.random() * 7) + 1];
+  }
+  player.matrix = player.next;
+  player.next = SHAPES[Math.floor(Math.random() * 7) + 1];
+
+  player.pos.y = 0;
+  player.pos.x = (COLS / 2 | 0) - (player.matrix[0].length / 2 | 0);
+
+  drawNext();
+
+  if (collide(arena, player)) {
+    arena.forEach(row => row.fill(0));
+    player.score = 0;
+    document.getElementById("score").textContent = 0;
+  }
+}
+
+function draw() {
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  drawMatrix(arena, {x:0, y:0});
+  drawMatrix(player.matrix, player.pos);
+}
+
+let dropCounter = 0;
+let dropInterval = 500;
+let lastTime = 0;
+
+function update(time = 0) {
+  const deltaTime = time - lastTime;
+  lastTime = time;
+  dropCounter += deltaTime;
+  if (dropCounter > dropInterval) {
+    playerDrop();
+    dropCounter = 0;
+  }
+  draw();
+  requestAnimationFrame(update);
+}
+
+document.addEventListener("keydown", e => {
+  if (e.key === "ArrowLeft") playerMove(-1);
+  if (e.key === "ArrowRight") playerMove(1);
+  if (e.key === "ArrowDown") playerDrop();
+  if (e.key === "ArrowUp") playerRotate();
+  if (e.key === " ") hardDrop();
+});
+
+playerReset();
+update();
+</script>
+
+</body>
+</html>
